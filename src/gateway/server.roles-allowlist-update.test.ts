@@ -91,6 +91,7 @@ const connectNodeClientWithPairing = async (params: Parameters<typeof connectNod
 describe("gateway role enforcement", () => {
   test("enforces operator and node permissions", async () => {
     let nodeClient: GatewayClient | undefined;
+    const nodeEvents: Array<{ event?: string; payload?: unknown }> = [];
 
     try {
       const eventRes = await rpcReq(ws, "node.event", { event: "test", payload: { ok: true } });
@@ -110,7 +111,37 @@ describe("gateway role enforcement", () => {
         commands: [],
         instanceId: "node-role-enforcement",
         displayName: "node-role-enforcement",
+        onEvent: (evt) => {
+          nodeEvents.push(evt);
+        },
       });
+
+      const nodeListRes = await rpcReq<{ nodes?: Array<{ nodeId: string; connected?: boolean }> }>(
+        ws,
+        "node.list",
+        {},
+      );
+      const connectedNodeId =
+        nodeListRes.payload?.nodes?.find((node) => node.connected)?.nodeId ?? "";
+      expect(connectedNodeId).toBeTruthy();
+
+      const nodeSendRes = await rpcReq(ws, "node.event.send", {
+        nodeId: connectedNodeId,
+        event: "bbclaw.pager.notify",
+        payload: { ok: true },
+      });
+      expect(nodeSendRes.ok).toBe(true);
+      expect(nodeSendRes.payload).toMatchObject({
+        ok: true,
+        nodeId: connectedNodeId,
+        event: "bbclaw.pager.notify",
+      });
+      await expect
+        .poll(() => nodeEvents.find((evt) => evt.event === "bbclaw.pager.notify"), FAST_WAIT_OPTS)
+        .toMatchObject({
+          event: "bbclaw.pager.notify",
+          payload: { ok: true },
+        });
 
       const binsPayload = await nodeClient.request<{ bins?: unknown[] }>("skills.bins", {});
       expect(Array.isArray(binsPayload?.bins)).toBe(true);

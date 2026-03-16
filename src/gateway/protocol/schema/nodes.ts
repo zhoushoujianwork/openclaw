@@ -103,6 +103,16 @@ export const NodeEventParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const NodeEventSendParamsSchema = Type.Object(
+  {
+    nodeId: NonEmptyString,
+    event: NonEmptyString,
+    payload: Type.Optional(Type.Unknown()),
+    payloadJSON: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
 export const NodePendingDrainParamsSchema = Type.Object(
   {
     maxItems: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),

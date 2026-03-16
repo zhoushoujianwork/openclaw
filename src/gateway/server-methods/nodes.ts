@@ -31,6 +31,7 @@ import {
   errorShape,
   validateNodeDescribeParams,
   validateNodeEventParams,
+  validateNodeEventSendParams,
   validateNodeInvokeParams,
   validateNodeListParams,
   validateNodePendingAckParams,
@@ -1156,6 +1157,31 @@ export const nodeHandlers: GatewayRequestHandlers = {
         payloadJSON,
       });
       respond(true, { ok: true }, undefined);
+    });
+  },
+  "node.event.send": async ({ params, respond, context }) => {
+    if (!validateNodeEventSendParams(params)) {
+      respondInvalidParams({
+        respond,
+        method: "node.event.send",
+        validator: validateNodeEventSendParams,
+      });
+      return;
+    }
+    const p = params as {
+      nodeId: string;
+      event: string;
+      payload?: unknown;
+      payloadJSON?: string | null;
+    };
+    const payload = typeof p.payloadJSON === "string" ? safeParseJson(p.payloadJSON) : p.payload;
+    await respondUnavailableOnThrow(respond, async () => {
+      const sent = context.nodeRegistry.sendEvent(p.nodeId, p.event, payload ?? null);
+      if (!sent) {
+        respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "node not connected"));
+        return;
+      }
+      respond(true, { ok: true, nodeId: p.nodeId, event: p.event }, undefined);
     });
   },
 };

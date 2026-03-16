@@ -605,6 +605,92 @@ describe("notifications changed events", () => {
   });
 });
 
+describe("bbclaw node events", () => {
+  beforeEach(() => {
+    enqueueSystemEventMock.mockClear();
+    requestHeartbeatNowMock.mockClear();
+    loadSessionEntryMock.mockClear();
+    loadSessionEntryMock.mockImplementation((sessionKey: string) => buildSessionLookup(sessionKey));
+  });
+
+  it("enqueues bbclaw pager acknowledgements as system events", async () => {
+    const ctx = buildCtx();
+    await handleNodeEvent(ctx, "node-b1", {
+      event: "bbclaw.pager.ack",
+      payloadJSON: JSON.stringify({
+        sessionKey: "agent:main:main",
+        notificationId: "notif-1",
+        actionId: "ack",
+      }),
+    });
+
+    expect(enqueueSystemEventMock).toHaveBeenCalledWith(
+      "BBClaw pager acknowledged (node=node-b1 notification=notif-1 action=ack)",
+      { sessionKey: "agent:main:main", contextKey: "bbclaw:pager:notif-1" },
+    );
+    expect(requestHeartbeatNowMock).toHaveBeenCalledWith({
+      reason: "bbclaw-pager",
+      sessionKey: "agent:main:main",
+    });
+  });
+
+  it("broadcasts bbclaw status updates to gateway listeners and session subscribers", async () => {
+    const broadcast = vi.fn();
+    const nodeSendToSession = vi.fn();
+    const ctx = buildCtx();
+    ctx.broadcast = broadcast;
+    ctx.nodeSendToSession = nodeSendToSession;
+
+    await handleNodeEvent(ctx, "node-b2", {
+      event: "bbclaw.status",
+      payloadJSON: JSON.stringify({
+        sessionKey: "agent:main:bbclaw",
+        battery: 0.78,
+        rssi: -57,
+        isPttActive: false,
+      }),
+    });
+
+    expect(broadcast).toHaveBeenCalledWith(
+      "bbclaw.status",
+      {
+        nodeId: "node-b2",
+        battery: 0.78,
+        rssi: -57,
+        isPttActive: false,
+      },
+      { dropIfSlow: true },
+    );
+    expect(nodeSendToSession).toHaveBeenCalledWith("agent:main:bbclaw", "bbclaw.status", {
+      nodeId: "node-b2",
+      battery: 0.78,
+      rssi: -57,
+      isPttActive: false,
+    });
+    expect(enqueueSystemEventMock).not.toHaveBeenCalled();
+    expect(requestHeartbeatNowMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores bbclaw status payloads without recognized fields", async () => {
+    const broadcast = vi.fn();
+    const nodeSendToSession = vi.fn();
+    const ctx = buildCtx();
+    ctx.broadcast = broadcast;
+    ctx.nodeSendToSession = nodeSendToSession;
+
+    await handleNodeEvent(ctx, "node-b3", {
+      event: "bbclaw.status",
+      payloadJSON: JSON.stringify({
+        sessionKey: "agent:main:bbclaw",
+        note: "no structured status",
+      }),
+    });
+
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(nodeSendToSession).not.toHaveBeenCalled();
+  });
+});
+
 describe("agent request events", () => {
   beforeEach(() => {
     agentCommandMock.mockClear();

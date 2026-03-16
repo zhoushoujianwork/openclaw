@@ -79,6 +79,7 @@ const BASE_METHODS = [
   "node.pending.drain",
   "node.pending.enqueue",
   "node.invoke",
+  "node.event.send",
   "node.pending.pull",
   "node.pending.ack",
   "node.invoke.result",

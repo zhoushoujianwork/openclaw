@@ -100,6 +100,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "tts.setProvider",
     "voicewake.set",
     "node.invoke",
+    "node.event.send",
     "chat.send",
     "chat.abort",
     "browser.request",

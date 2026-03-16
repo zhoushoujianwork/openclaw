@@ -132,6 +132,11 @@ function compactNotificationEventText(raw: string) {
   return `${normalized.slice(0, safe)}…`;
 }
 
+function resolveCanonicalNodeSessionKey(nodeId: string, obj: Record<string, unknown>) {
+  const sessionKeyRaw = normalizeNonEmptyString(obj.sessionKey) ?? `node-${nodeId}`;
+  return loadSessionEntry(sessionKeyRaw).canonicalKey;
+}
+
 type LoadedSessionEntry = ReturnType<typeof loadSessionEntry>;
 
 async function touchSessionStore(params: {
@@ -487,6 +492,56 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
       if (queued) {
         requestHeartbeatNow({ reason: "notifications-event", sessionKey });
       }
+      return;
+    }
+    case "bbclaw.pager.ack": {
+      const obj = parsePayloadObject(evt.payloadJSON);
+      if (!obj) {
+        return;
+      }
+      const notificationId = normalizeNonEmptyString(obj.notificationId);
+      if (!notificationId) {
+        return;
+      }
+      const actionId = normalizeNonEmptyString(obj.actionId);
+      const sessionKey = resolveCanonicalNodeSessionKey(nodeId, obj);
+      let summary = `BBClaw pager acknowledged (node=${nodeId} notification=${notificationId}`;
+      if (actionId) {
+        summary += ` action=${actionId}`;
+      }
+      summary += ")";
+      enqueueSystemEvent(summary, {
+        sessionKey,
+        contextKey: `bbclaw:pager:${notificationId}`,
+      });
+      requestHeartbeatNow(scopedHeartbeatWakeOptions(sessionKey, { reason: "bbclaw-pager" }));
+      return;
+    }
+    case "bbclaw.status": {
+      const obj = parsePayloadObject(evt.payloadJSON);
+      if (!obj) {
+        return;
+      }
+      const sessionKey = resolveCanonicalNodeSessionKey(nodeId, obj);
+      const battery =
+        typeof obj.battery === "number" && Number.isFinite(obj.battery) ? obj.battery : undefined;
+      const rssi = normalizeFiniteInteger(obj.rssi) ?? undefined;
+      const isPttActive = typeof obj.isPttActive === "boolean" ? obj.isPttActive : undefined;
+      if (battery === undefined && rssi === undefined && isPttActive === undefined) {
+        return;
+      }
+      const payload: Record<string, unknown> = { nodeId };
+      if (battery !== undefined) {
+        payload.battery = battery;
+      }
+      if (rssi !== undefined) {
+        payload.rssi = rssi;
+      }
+      if (isPttActive !== undefined) {
+        payload.isPttActive = isPttActive;
+      }
+      ctx.broadcast("bbclaw.status", payload, { dropIfSlow: true });
+      ctx.nodeSendToSession(sessionKey, "bbclaw.status", payload);
       return;
     }
     case "chat.subscribe": {
